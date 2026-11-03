@@ -1,0 +1,40 @@
+# Fails if any commit in the history credits an AI assistant (Claude /
+# Anthropic) as author, committer or co-author. This keeps the rewritten
+# history clean: if an old pre-rewrite clone is merged or pushed, or a pull
+# request is opened from a branch based on the old history, this check fails.
+name: No AI co-author
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check-commits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan every commit reachable from this ref
+        run: |
+          pattern='noreply@anthropic\.com|Co-authored-by:.*\bClaude\b|Generated with \[?Claude Code'
+          bad=""
+          for c in $(git rev-list HEAD); do
+            if git log -1 --format='%an <%ae>%n%cn <%ce>%n%B' "$c" | grep -qiE "$pattern"; then
+              bad="$bad$(git log -1 --format='%h %ad %s' --date=short "$c")"$'\n'
+            fi
+          done
+          if [ -n "$bad" ]; then
+            echo "::error::These commits credit Claude/Anthropic as an author or co-author:"
+            printf '%s' "$bad"
+            echo
+            echo "This usually means an old (pre-rewrite) copy of the repository was merged or pushed."
+            echo "Fix: discard these commits, e.g. 'git fetch && git reset --hard origin/master',"
+            echo "or rebase your work onto the current origin/master."
+            exit 1
+          fi
+          echo "OK: no commit credits Claude/Anthropic ($(git rev-list --count HEAD) commits checked)."
